@@ -1,0 +1,8 @@
+{
+    "python-envs.workspaceSearchPaths": [
+        ".venv",
+        "*/.venv",
+        "/home/gkristin/Image_Analysis_Software/genimgtools",
+        "/home/gkristin/Image_Analysis_Software/cellpose3"
+    ]
+}
