@@ -461,19 +461,42 @@ class MitochondriaPipeline:
     #  GFP SEGMENTATION
     # ──────────────────────────────────────────────────────────────────────
     
-    def segment_gfp(self, channel: np.ndarray) -> np.ndarray:
+    #nuclei segmentation for removing intranuclear objects
+    def _masked_nuc_roi(self,nuc_objs,gfp_objs):
+        gfp_objs_copy = np.copy(gfp_objs)
+        binary = nuc_objs != 0 
+        gfp_objs_copy[binary] = 0
+        return gfp_objs_copy
+
+    def _filter_objects(self,objs,og_gfp_ch):
+        props = ['label','intensity_mean','area']
+        obj_props = sk.measure.regionprops_table(objs,og_gfp_ch,properties=props)
+        array_copy = np.zeros_like(objs,dtype='float')
+        int_features = sk.util.map_array(input_arr=objs,input_vals=obj_props['label'],output_vals=obj_props['intensity_mean'],out=array_copy)
+        int_threshold = int_features < 115    
+        objs[int_threshold] = 0
+        rmv_sml_objs = sk.morphology.remove_small_objects(objs,max_size=100)
+        relabeled, _, _ = sk.segmentation.relabel_sequential(rmv_sml_objs)
+        return relabeled
+
+    def segment_gfp(self,processed_channel: np.ndarray,nuclei_masks: np.ndarray, og_channel: np.ndarray) -> np.ndarray:
         """
         Using gaussian and top hat filter preprocessing before thresholding with 
-        sauvola filter.
+        sauvola filter. Nuclei masks from CP segmentation are used to remove objects 
+        overlapping with nuclei.
+        Remaining objects are then filtered by size and mean fluorescence intensity to remove incorrect detections.
         """
         footprint = sk.morphology.disk(15)
-        gfp_tophat = sk.morphology.white_tophat(channel,footprint=footprint)
+        gfp_tophat = sk.morphology.white_tophat(processed_channel,footprint=footprint)
         gfp_gaus = sk.filters.gaussian(gfp_tophat,sigma=1)
         sauvola_threshold = sk.filters.threshold_sauvola(gfp_gaus,window_size=21,k=0.01,r=np.std(gfp_gaus)*2) 
         gfp_mask = gfp_gaus > sauvola_threshold
+        gfp_objects = sk.measure.label(gfp_mask)
         # Add in object creation and filtering steps
-        return None
-         
+        masked_gfp_objects = self._masked_nuc_roi(nuclei_masks,gfp_objects)
+        filtered_gfp_objects = self._filter_objects(masked_gfp_objects, og_channel)
+        return filtered_gfp_objects
+            
 
 
     # ──────────────────────────────────────────────────────────────────────
